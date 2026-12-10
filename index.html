@@ -1,0 +1,1689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>NeuroSync — Psychoacoustic Entrainment</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;600&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #050B14;
+      --surface:   rgba(15, 23, 42, 0.6);
+      --border:    rgba(255,255,255,0.07);
+      --text:      #e2e8f0;
+      --muted:     rgba(148,163,184,0.5);
+      --accent:    #6366f1;
+      --accent-lo: rgba(99,102,241,0.15);
+      --teal:      #2dd4bf;
+      --purple:    #a78bfa;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      overflow-x: hidden;
+      -webkit-text-size-adjust: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Outfit', sans-serif;
+      font-weight: 300;
+      cursor: default;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #bg-canvas {
+      position: fixed;
+      top: 0; right: 0; bottom: 0; left: 0;   /* longhand: `inset` unsupported on old Safari */
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    #radial-overlay {
+      position: fixed;
+      top: 0; right: 0; bottom: 0; left: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: radial-gradient(ellipse at center, rgba(49,46,129,0.18) 0%, rgba(5,11,20,0.85) 60%, #050B14 100%);
+    }
+
+    #shell {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      min-height: 100vh;          /* fallback for browsers without dvh */
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 1.5rem;            /* fallback for browsers without clamp() */
+      padding: clamp(1.5rem, 4vw, 3rem);
+      transition: opacity 1s ease;
+    }
+    #shell.ui-hidden { opacity: 0; pointer-events: none; }
+
+    header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .wordmark {
+      font-family: 'Cormorant Garamond', serif;
+      font-size: 1.85rem;         /* fallback */
+      font-size: clamp(1.5rem, 3vw, 2.1rem);
+      letter-spacing: 0.2em;
+      color: #c7d2fe;
+      font-weight: 300;
+    }
+    .wordmark strong { font-weight: 600; color: #fff; }
+
+    .wordmark-sub {
+      font-size: 0.7rem;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: rgba(165,180,252,0.45);
+      margin-top: 0.2rem;
+    }
+
+    .headphone-badge {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(15,23,42,0.5);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      padding: 0.5rem 1rem;
+      border-radius: 99px;
+      border: 1px solid var(--border);
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: #94a3b8;
+      margin-top: 0.9rem;
+    }
+    .headphone-badge > * + * { margin-left: 0.5rem; }   /* replaces flex gap */
+    .headphone-badge svg { color: var(--accent); animation: pulse 2s infinite; }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+    }
+    main > * + * { margin-top: 3rem; }   /* replaces flex gap */
+
+    .play-wrap {
+      position: relative;
+      cursor: pointer;
+      margin-top: 1rem;   /* extra breathing room from the header above */
+    }
+    .play-glow {
+      position: absolute;
+      top: 0; right: 0; bottom: 0; left: 0;
+      border-radius: 50%;
+      background: var(--accent);
+      -webkit-filter: blur(40px);
+      filter: blur(40px);
+      opacity: 0.15;
+      transition: opacity 1s ease, background 2s ease;
+    }
+    .play-wrap.active .play-glow     { opacity: 0.4; animation: pulse 2s infinite; }
+    .play-wrap.winding-down .play-glow {
+      background: #7dd3fc;
+      opacity: 0.3;
+      animation: breathe-glow 6s ease-in-out infinite;
+    }
+
+    #play-btn {
+      position: relative;
+      width: 7rem;  height: 7rem;   /* fallback */
+      width: clamp(6rem, 14vw, 8rem);
+      height: clamp(6rem, 14vw, 8rem);
+      border-radius: 50%;
+      background: rgba(15,23,42,0.8);
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: border-color 0.4s, background 0.4s, transform 0.15s;
+      outline: none;
+    }
+    #play-btn:hover { border-color: rgba(99,102,241,0.5); background: rgba(30,41,59,0.8); }
+    #play-btn:active { transform: scale(0.96); }
+    #play-btn svg { color: #a5b4fc; }
+
+    .state-title {
+      font-family: 'Cormorant Garamond', serif;
+      font-size: 3rem;             /* fallback */
+      font-size: clamp(2.5rem, 7vw, 4.5rem);
+      font-weight: 300;
+      letter-spacing: -0.01em;
+      color: #fff;
+      text-align: center;
+      transition: all 1s ease;
+    }
+    .state-sub {
+      font-size: 0.95rem;
+      color: rgba(199,210,254,0.5);
+      font-weight: 300;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 0.5rem;
+    }
+    .state-sub > * + * { margin-left: 0.75rem; }   /* replaces flex gap */
+    .state-dot {
+      width: 5px; height: 5px;
+      border-radius: 50%;
+      background: rgba(99,102,241,0.5);
+    }
+
+    .wave-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .wave-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0.45rem;              /* per-item margin replaces grid gap */
+      padding: 0.9rem 0.7rem;
+      border-radius: 1rem;
+      border: 1px solid var(--border);
+      background: rgba(15,23,42,0.4);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      cursor: pointer;
+      transition: all 0.4s ease;
+      width: 5.5rem;
+      outline: none;
+      color: inherit;
+      font-family: inherit;
+    }
+    .wave-btn > * + * { margin-top: 0.4rem; }   /* replaces flex gap */
+    .wave-btn:hover { background: rgba(30,41,59,0.6); border-color: rgba(255,255,255,0.12); }
+    .wave-btn.active {
+      background: rgba(99,102,241,0.15);
+      border-color: rgba(99,102,241,0.45);
+      box-shadow: 0 0 20px rgba(99,102,241,0.18);
+    }
+    .wave-btn svg { width: 1.3rem; height: 1.3rem; color: #475569; transition: color 0.4s; }
+    .wave-btn.active svg { color: var(--accent); }
+    .wave-label { font-size: 0.7rem; font-weight: 500; color: #94a3b8; }
+    .wave-hz    { font-size: 0.6rem; color: #475569; }
+
+    .wave-btn[data-color="purple"].active svg { color: #a78bfa; }
+    .wave-btn[data-color="blue"].active svg   { color: #60a5fa; }
+    .wave-btn[data-color="teal"].active svg   { color: #2dd4bf; }
+    .wave-btn[data-color="indigo"].active svg { color: #818cf8; }
+    .wave-btn[data-color="slate"].active svg  { color: #94a3b8; }
+
+    /* Footer */
+    footer { width: 100%; max-width: 56rem; margin: 0 auto; }
+
+    /* Timer Bar */
+    .timer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 0.9rem;
+      flex-wrap: wrap;
+    }
+    .timer-bar > * { margin: 0.25rem 0.42rem; }   /* symmetric margins survive wrapping without flex gap */
+    .timer-label-text {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: rgba(148,163,184,0.32);
+      flex-shrink: 0;
+    }
+    .timer-btns { display: flex; }
+    .timer-btns > * + * { margin-left: 0.35rem; }   /* replaces flex gap */
+    .timer-btn {
+      padding: 0.38rem 0.85rem;
+      font-size: 0.7rem;
+      font-weight: 500;
+      border-radius: 99px;
+      border: 1px solid var(--border);
+      background: rgba(15,23,42,0.4);
+      color: #4b5563;
+      cursor: pointer;
+      transition: all 0.3s;
+      font-family: inherit;
+      outline: none;
+      letter-spacing: 0.02em;
+    }
+    .timer-btn:hover { color: #94a3b8; border-color: rgba(255,255,255,0.1); }
+    .timer-btn.active {
+      background: rgba(99,102,241,0.15);
+      border-color: rgba(99,102,241,0.4);
+      color: #a5b4fc;
+    }
+    #timer-countdown {
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+      font-weight: 400;
+      letter-spacing: 0.06em;
+      color: #6366f1;
+      min-width: 3.5rem;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.5s, color 1s;
+      pointer-events: none;
+    }
+    #timer-countdown.visible { opacity: 1; }
+    #timer-countdown.winding {
+      color: #7dd3fc;
+      animation: breathe-text 6s ease-in-out infinite;
+    }
+
+    .settings-toggle {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 0.75rem;
+    }
+    #settings-btn {
+      padding: 0.65rem;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: rgba(15,23,42,0.5);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      cursor: pointer;
+      color: #64748b;
+      transition: all 0.3s;
+      outline: none;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #settings-btn:hover { color: #e2e8f0; }
+    #settings-btn.active {
+      background: rgba(99,102,241,0.25);
+      border-color: rgba(99,102,241,0.5);
+      color: #c7d2fe;
+    }
+
+    #settings-panel {
+      overflow: hidden;
+      max-height: 0;
+      opacity: 0;
+      transition: max-height 0.5s ease, opacity 0.4s ease, margin 0.5s ease;
+    }
+    #settings-panel.open {
+      max-height: 800px;
+      opacity: 1;
+      margin-bottom: 1.5rem;
+    }
+
+    .settings-inner {
+      background: rgba(15,23,42,0.65);
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      border-radius: 1.5rem;
+      padding: 1.75rem;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-gap: 2.5rem;   /* old Safari grid spelling */
+      gap: 2.5rem;
+    }
+    @media (max-width: 640px) { .settings-inner { grid-template-columns: 1fr; } }
+
+    .settings-label {
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: #818cf8;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+    }
+    .settings-label svg { margin-right: 0.4rem; }   /* replaces flex gap */
+
+    /* 5 carrier buttons in 2-col grid; 5th auto-spans full width */
+    .carrier-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-gap: 0.5rem;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+    .carrier-btn {
+      padding: 0.45rem 0.6rem;
+      font-size: 0.8rem;
+      border-radius: 0.65rem;
+      border: 1px solid transparent;
+      background: rgba(30,41,59,0.5);
+      color: #64748b;
+      cursor: pointer;
+      transition: all 0.3s;
+      font-family: inherit;
+      outline: none;
+      text-align: center;
+    }
+    .carrier-btn:hover { background: rgba(30,41,59,0.9); color: #94a3b8; }
+    .carrier-btn.active {
+      background: rgba(99,102,241,0.18);
+      border-color: rgba(99,102,241,0.4);
+      color: #c7d2fe;
+    }
+    .carrier-btn:last-child:nth-child(odd) { grid-column: span 2; }
+
+    .carrier-note {
+      font-size: 0.65rem;
+      color: #334155;
+      line-height: 1.5;
+    }
+
+    .mixer-col { display: flex; flex-direction: column; }
+    .mixer-col > * + * { margin-top: 1.25rem; }   /* replaces flex gap */
+    .slider-row { display: flex; flex-direction: column; }
+    .slider-row > * + * { margin-top: 0.4rem; }   /* replaces flex gap */
+    .slider-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      color: #64748b;
+    }
+    .slider-meta label { display: flex; align-items: center; }
+    .slider-meta label svg { margin-right: 0.3rem; }   /* replaces flex gap */
+    .slider-meta .val { font-variant-numeric: tabular-nums; color: #94a3b8; }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 3px;
+      border-radius: 99px;
+      background: #1e293b;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: currentColor;
+      border: 2px solid rgba(255,255,255,0.15);
+      transition: transform 0.15s;
+    }
+    input[type=range]:active::-webkit-slider-thumb { transform: scale(1.25); }
+    input[type=range]::-moz-range-thumb {
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: currentColor;
+      border: 2px solid rgba(255,255,255,0.15);
+    }
+
+    .slider-purple { color: #a78bfa; }
+    .slider-indigo { color: #818cf8; }
+    .slider-blue   { color: #60a5fa; }
+    .slider-teal   { color: #2dd4bf; }
+
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 0.25rem 0;
+    }
+
+    #error-screen {
+      display: none;
+      position: fixed;
+      top: 0; right: 0; bottom: 0; left: 0;
+      z-index: 100;
+      background: var(--bg);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 2rem;
+    }
+    #error-screen.visible { display: flex; }
+    #error-screen > * + * { margin-top: 1rem; }   /* replaces flex gap */
+    #error-screen svg { color: #f59e0b; }
+    #error-screen h2 { font-size: 1.25rem; font-weight: 500; }
+    #error-screen p  { color: #64748b; font-size: 0.875rem; max-width: 28rem; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.5; }
+    }
+    @keyframes breathe-glow {
+      0%, 100% { opacity: 0.2; transform: scale(1);    }
+      50%       { opacity: 0.5; transform: scale(1.1);  }
+    }
+    @keyframes breathe-text {
+      0%, 100% { opacity: 0.55; }
+      50%       { opacity: 1;   }
+    }
+
+    /* ── Tutorial button (beside the gear) ── */
+    #tutorial-btn {
+      padding: 0.65rem;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: rgba(15,23,42,0.5);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      cursor: pointer;
+      color: #64748b;
+      transition: all 0.3s;
+      outline: none;
+      display: flex; align-items: center; justify-content: center;
+      margin-right: 0.6rem;
+    }
+    #tutorial-btn:hover { color: #e2e8f0; border-color: rgba(99,102,241,0.4); }
+    #tutorial-btn.active {
+      background: rgba(99,102,241,0.25);
+      border-color: rgba(99,102,241,0.5);
+      color: #c7d2fe;
+    }
+
+    /* ── Tutorial / Guide overlay ── */
+    #tutorial-overlay {
+      display: none;
+      position: fixed;
+      top: 0; right: 0; bottom: 0; left: 0;
+      z-index: 60;
+      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
+      background: rgba(5,11,20,0.72);
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+    }
+    #tutorial-overlay.visible { display: flex; }
+
+    .tutorial-card {
+      position: relative;
+      width: 100%;
+      max-width: 34rem;
+      max-height: 86vh;
+      max-height: 86dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background: rgba(12,19,33,0.97);
+      border: 1px solid rgba(99,102,241,0.22);
+      border-radius: 1.5rem;
+      padding: 2rem 1.75rem 1.75rem;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.55);
+      -webkit-animation: tutorialIn 0.35s ease;
+      animation: tutorialIn 0.35s ease;
+    }
+
+    #tutorial-close {
+      position: absolute;
+      top: 1rem; right: 1rem;
+      width: 2rem; height: 2rem;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: rgba(15,23,42,0.6);
+      color: #94a3b8;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.25s;
+      outline: none;
+    }
+    #tutorial-close:hover { color: #fff; border-color: rgba(255,255,255,0.2); }
+
+    .tutorial-eyebrow {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: rgba(165,180,252,0.55);
+    }
+    #tutorial-title {
+      font-family: 'Cormorant Garamond', serif;
+      font-weight: 400;
+      font-size: 2rem;
+      color: #fff;
+      margin-top: 0.35rem;
+      letter-spacing: -0.01em;
+    }
+    .tutorial-intro {
+      font-size: 0.86rem;
+      line-height: 1.6;
+      color: rgba(203,213,225,0.78);
+      margin-top: 0.7rem;
+    }
+    .tutorial-intro em { color: #c7d2fe; font-style: normal; }
+
+    .tutorial-section { margin-top: 1.75rem; }
+    .tutorial-label {
+      font-size: 0.64rem;
+      font-weight: 600;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: #818cf8;
+      margin-bottom: 0.9rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .tutorial-text {
+      font-size: 0.84rem;
+      line-height: 1.65;
+      color: rgba(203,213,225,0.74);
+    }
+    .tutorial-text strong { color: #a5b4fc; font-weight: 500; }
+
+    /* wave rows */
+    .tw-row { display: flex; align-items: flex-start; margin-top: 1.05rem; }
+    .tw-row:first-child { margin-top: 0; }
+    .tw-icon {
+      flex-shrink: 0;
+      width: 2.4rem; height: 2.4rem;
+      border-radius: 0.75rem;
+      border: 1px solid var(--border);
+      background: rgba(15,23,42,0.6);
+      display: flex; align-items: center; justify-content: center;
+      margin-right: 0.9rem;
+    }
+    .tw-icon svg { width: 1.2rem; height: 1.2rem; color: #64748b; }
+    .tw-icon[data-color="purple"] svg { color: #a78bfa; }
+    .tw-icon[data-color="blue"]   svg { color: #60a5fa; }
+    .tw-icon[data-color="teal"]   svg { color: #2dd4bf; }
+    .tw-icon[data-color="indigo"] svg { color: #818cf8; }
+    .tw-icon[data-color="slate"]  svg { color: #94a3b8; }
+    .tw-body { flex: 1; min-width: 0; }
+    .tw-head { display: flex; align-items: baseline; flex-wrap: wrap; }
+    .tw-name { font-size: 0.95rem; font-weight: 500; color: #e2e8f0; margin-right: 0.55rem; }
+    .tw-hz {
+      font-size: 0.68rem;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.05em;
+      color: rgba(129,140,248,0.75);
+    }
+    .tw-desc { font-size: 0.8rem; line-height: 1.55; color: rgba(148,163,184,0.75); margin-top: 0.2rem; }
+
+    /* feature rows */
+    .tutorial-feature { margin-top: 1rem; }
+    .tutorial-feature:first-child { margin-top: 0; }
+    .tf-name { font-size: 0.86rem; font-weight: 500; color: #cbd5e1; margin-bottom: 0.15rem; }
+    .tf-tag {
+      font-size: 0.55rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #818cf8;
+      border: 1px solid rgba(99,102,241,0.3);
+      border-radius: 99px;
+      padding: 0.05rem 0.4rem;
+      margin-left: 0.4rem;
+      vertical-align: middle;
+    }
+    .tf-desc { font-size: 0.8rem; line-height: 1.55; color: rgba(148,163,184,0.75); }
+
+    .tutorial-done {
+      display: block;
+      width: 100%;
+      margin-top: 1.9rem;
+      padding: 0.8rem;
+      border-radius: 0.9rem;
+      border: 1px solid rgba(99,102,241,0.4);
+      background: rgba(99,102,241,0.16);
+      color: #c7d2fe;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: all 0.25s;
+      outline: none;
+    }
+    .tutorial-done:hover { background: rgba(99,102,241,0.28); color: #fff; }
+
+    @-webkit-keyframes tutorialIn {
+      from { opacity: 0; -webkit-transform: translateY(12px) scale(0.98); }
+      to   { opacity: 1; -webkit-transform: translateY(0)    scale(1);    }
+    }
+    @keyframes tutorialIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.98); }
+      to   { opacity: 1; transform: translateY(0)    scale(1);    }
+    }
+
+    svg { display: block; flex-shrink: 0; }
+
+    /* ─────────────────────────────────────────────
+       MOBILE RESPONSIVE
+       ───────────────────────────────────────────── */
+    @media (max-width: 680px) {
+      #shell {
+        padding: 1.25rem 1rem;   /* fallback (also the value old Safari keeps) */
+        padding-top:    calc(1.25rem + env(safe-area-inset-top, 0px));
+        padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+        padding-left:   max(1rem, env(safe-area-inset-left, 0px));
+        padding-right:  max(1rem, env(safe-area-inset-right, 0px));
+      }
+      header { flex-wrap: wrap; }
+      .headphone-badge { font-size: 0.62rem; padding: 0.4rem 0.7rem; margin-top: 0.7rem; }
+      main > * + * { margin-top: 1.5rem; }
+      .play-wrap  { margin-top: 2.5rem; }   /* more air between header and play button */
+      .state-sub { font-size: 0.82rem; flex-wrap: wrap; }
+
+      /* Fit all five states on one row, scaling to the available width */
+      .wave-grid {
+        width: 100%;
+        flex-wrap: nowrap;
+        align-items: stretch;
+      }
+      .wave-btn {
+        flex: 1;              /* equal share of the row (basis 0%, well-supported) */
+        width: auto;          /* override the fixed desktop width */
+        min-width: 0;         /* allow shrinking below content width */
+        margin: 0 0.3rem;     /* horizontal spacing only */
+        padding: 0.7rem 0.3rem;
+        border-radius: 0.85rem;
+      }
+      .wave-btn:first-child { margin-left: 0; }
+      .wave-btn:last-child  { margin-right: 0; }
+      .wave-label { white-space: nowrap; }
+      .wave-btn svg { width: 1.15rem; height: 1.15rem; }
+      .settings-inner { padding: 1.4rem; grid-gap: 1.75rem; gap: 1.75rem; }
+      #settings-panel.open { max-height: 1400px; }   /* stacked column is taller */
+
+      /* Full-screen guide sheet on phones */
+      #tutorial-overlay { padding: 0; }
+      .tutorial-card {
+        max-width: none;
+        max-height: 100vh;
+        max-height: 100dvh;
+        border-radius: 0;
+        border: none;
+        padding: 1.6rem 1.15rem 1.9rem;
+        padding-top:    calc(1.6rem + env(safe-area-inset-top, 0px));
+        padding-bottom: calc(1.9rem + env(safe-area-inset-bottom, 0px));
+      }
+      #tutorial-title { font-size: 1.7rem; }
+    }
+
+    @media (max-width: 400px) {
+      main > * + * { margin-top: 1.25rem; }
+      .play-wrap  { margin-top: 2.25rem; }
+      .wave-btn   { margin: 0 0.2rem; padding: 0.6rem 0.2rem; }
+      .wave-label { font-size: 0.62rem; }
+      .wave-hz    { font-size: 0.54rem; }
+      .wave-btn svg { width: 1rem; height: 1rem; }
+      .timer-btn  { padding: 0.34rem 0.6rem; font-size: 0.66rem; }
+    }
+
+    @media (hover: none) {
+      #play-btn:focus-visible,
+      .wave-btn:focus-visible,
+      .timer-btn:focus-visible,
+      .carrier-btn:focus-visible,
+      #settings-btn:focus-visible {
+        border-color: rgba(99,102,241,0.6);
+      }
+    }
+  </style>
+</head>
+<body>
+
+<div id="error-screen" role="alert">
+  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+    <line x1="12" y1="9" x2="12" y2="13"/>
+    <line x1="12" y1="17" x2="12.01" y2="17"/>
+  </svg>
+  <h2>Audio Unavailable</h2>
+  <p id="error-msg">Web Audio API is not supported in this browser. Try Chrome, Firefox, or Safari.</p>
+</div>
+
+<canvas id="bg-canvas" aria-hidden="true"></canvas>
+<div id="radial-overlay" aria-hidden="true"></div>
+
+<div id="shell">
+
+  <header>
+    <div class="wordmark">NEURO<strong>SYNC</strong></div>
+    <div class="wordmark-sub">Psychoacoustic Entrainment</div>
+  </header>
+
+  <main>
+
+    <div class="play-wrap" id="play-wrap" role="button" tabindex="0" aria-label="Play" aria-pressed="false">
+      <div class="play-glow"></div>
+      <button id="play-btn" aria-label="Play" aria-pressed="false">
+        <svg id="icon-play" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+        <svg id="icon-pause" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+          <line x1="6" y1="4" x2="6" y2="20"/>
+          <line x1="18" y1="4" x2="18" y2="20"/>
+        </svg>
+      </button>
+    </div>
+
+    <div style="text-align:center">
+      <div class="state-title" id="state-title">Alpha State</div>
+      <div class="state-sub">
+        <span id="carrier-display">174Hz Carrier</span>
+        <span class="state-dot" aria-hidden="true"></span>
+        <span id="beat-display">8Hz Differential</span>
+      </div>
+      <div class="headphone-badge">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+          <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/>
+          <path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+        </svg>
+        <span>Stereo Headphones Required</span>
+      </div>
+    </div>
+
+    <div class="wave-grid" role="group" aria-label="Brainwave states" id="wave-grid">
+      <!-- Populated by JS -->
+    </div>
+
+  </main>
+
+  <footer>
+
+    <!-- ── Timer Bar ── -->
+    <div class="timer-bar">
+      <span class="timer-label-text">Session</span>
+      <div class="timer-btns" role="group" aria-label="Session timer">
+        <button class="timer-btn active" data-mins="0"  aria-pressed="true">Off</button>
+        <button class="timer-btn"        data-mins="5"  aria-pressed="false">5 min</button>
+        <button class="timer-btn"        data-mins="10" aria-pressed="false">10 min</button>
+        <button class="timer-btn"        data-mins="15" aria-pressed="false">15 min</button>
+      </div>
+      <span id="timer-countdown" aria-live="polite"></span>
+    </div>
+
+    <div class="settings-toggle">
+      <button id="tutorial-btn" aria-label="How it works" aria-haspopup="dialog" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+      </button>
+      <button id="settings-btn" aria-label="Toggle settings" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="settings-panel" aria-hidden="true">
+      <div class="settings-inner">
+
+        <!-- Carrier Column -->
+        <div>
+          <div class="settings-label">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+            Solfeggio Carrier
+          </div>
+          <div class="carrier-grid" role="group" aria-label="Carrier frequency" id="carrier-grid">
+            <!-- Populated by JS -->
+          </div>
+          <p class="carrier-note">The carrier frequency sets the tonal center. Lower values feel warmer and less fatiguing over long sessions.</p>
+        </div>
+
+        <!-- Mixer Column -->
+        <div class="mixer-col">
+          <div class="settings-label">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            </svg>
+            Acoustic Mixer
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="s-beat">Binaural Differential</label>
+              <span class="val" id="v-beat">30%</span>
+            </div>
+            <input type="range" id="s-beat" min="0" max="1" step="0.01" value="0.3" class="slider-purple" aria-valuetext="30%">
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="s-noise">Brown Noise Mask</label>
+              <span class="val" id="v-noise">0%</span>
+            </div>
+            <input type="range" id="s-noise" min="0" max="1" step="0.01" value="0" class="slider-indigo" aria-valuetext="0%">
+          </div>
+
+          <hr class="divider">
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="s-stereo">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="15 3 21 3 21 9"/>
+                  <polyline points="9 21 3 21 3 15"/>
+                  <line x1="21" y1="3" x2="14" y2="10"/>
+                  <line x1="3" y1="21" x2="10" y2="14"/>
+                </svg>
+                Stereo Width
+              </label>
+              <span class="val" id="v-stereo">100%</span>
+            </div>
+            <input type="range" id="s-stereo" min="0" max="1" step="0.01" value="1" class="slider-blue" aria-valuetext="100%">
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-meta">
+              <label for="s-reverb">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12h20"/>
+                  <path d="M2 6c5.333 4 10.667 4 16 0"/>
+                  <path d="M2 18c5.333-4 10.667-4 16 0"/>
+                </svg>
+                Hall Reverb
+              </label>
+              <span class="val" id="v-reverb">20%</span>
+            </div>
+            <input type="range" id="s-reverb" min="0" max="1" step="0.01" value="0.2" class="slider-teal" aria-valuetext="20%">
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </footer>
+</div>
+
+<!-- ── Tutorial / Guide overlay ── -->
+<div id="tutorial-overlay" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" aria-hidden="true">
+  <div class="tutorial-card">
+    <button id="tutorial-close" aria-label="Close guide">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="18" y1="6" x2="6" y2="18"/>
+        <line x1="6" y1="6" x2="18" y2="18"/>
+      </svg>
+    </button>
+
+    <div class="tutorial-eyebrow">Guide</div>
+    <h2 id="tutorial-title">How NeuroSync Works</h2>
+    <p class="tutorial-intro">NeuroSync plays <em>binaural beats</em> — two pure tones, one in each ear, tuned a few hertz apart. Put on <em>stereo headphones</em> and your mind perceives a third, slower pulse at the difference between them. That pulse is what gently nudges your brain toward a chosen rhythm.</p>
+
+    <div class="tutorial-section">
+      <div class="tutorial-label">The Idea</div>
+      <p class="tutorial-text">Play a tone at <strong>174 Hz</strong> on the left and <strong>182 Hz</strong> on the right, and the 8 Hz gap becomes an <strong>Alpha</strong> beat. Choose a state below and NeuroSync sets that gap for you, sliding smoothly whenever you switch.</p>
+    </div>
+
+    <div class="tutorial-section">
+      <div class="tutorial-label">Brainwave States</div>
+      <div id="tutorial-waves"><!-- populated by JS --></div>
+    </div>
+
+    <div class="tutorial-section">
+      <div class="tutorial-label">The Controls</div>
+
+      <div class="tutorial-feature">
+        <div class="tf-name">Play / Pause</div>
+        <div class="tf-desc">The large center button starts and stops the tones. Its glow pulses in time with the current rhythm.</div>
+      </div>
+      <div class="tutorial-feature">
+        <div class="tf-name">Brainwave Selector</div>
+        <div class="tf-desc">Tap Gamma through Delta to pick a target. The beat glides to the new frequency rather than jumping.</div>
+      </div>
+      <div class="tutorial-feature">
+        <div class="tf-name">Session Timer</div>
+        <div class="tf-desc">Choose 5, 10, or 15 minutes. In the final half-minute the sound "breathes" with slow swells, then fades to silence.</div>
+      </div>
+      <div class="tutorial-feature">
+        <div class="tf-name">Solfeggio Carrier <span class="tf-tag">Settings</span></div>
+        <div class="tf-desc">The base tone the beat rides on. Lower carriers feel warmer and less fatiguing over long sessions.</div>
+      </div>
+      <div class="tutorial-feature">
+        <div class="tf-name">Acoustic Mixer <span class="tf-tag">Settings</span></div>
+        <div class="tf-desc">Balance how prominent the beat is, add brown-noise masking, widen the stereo field, and dial in hall reverb.</div>
+      </div>
+      <div class="tutorial-feature">
+        <div class="tf-name">Headphones</div>
+        <div class="tf-desc">Essential — the effect only works when each ear receives its own separate channel.</div>
+      </div>
+    </div>
+
+    <button id="tutorial-done" class="tutorial-done">Got it</button>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+//  DATA
+// ─────────────────────────────────────────────
+
+// 111 Hz added as a sub-bass healing carrier option
+const SOLFEGGIO_FREQS = [
+  { label: '111 Hz', value: 111 },
+  { label: '174 Hz', value: 174 },
+  { label: '396 Hz', value: 396 },
+  { label: '432 Hz', value: 432 },
+  { label: '528 Hz', value: 528 },
+];
+
+const BRAINWAVE_STATES = [
+  { label: 'Gamma', sub: 'Peak Focus', value: 30,  color: 'purple', icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>` },
+  { label: 'Beta',  sub: 'Alertness',  value: 14,  color: 'blue',   icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.44-4.04z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.44-4.04z"/></svg>` },
+  { label: 'Alpha', sub: 'Relaxation', value: 8,   color: 'teal',   icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>` },
+  { label: 'Theta', sub: 'Deep Med.',  value: 4,   color: 'indigo', icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg>` },
+  { label: 'Delta', sub: 'Restore',    value: 1.5, color: 'slate',  icon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg>` },
+];
+
+// ─────────────────────────────────────────────
+//  STATE
+// ─────────────────────────────────────────────
+let playing      = false;
+let carrier      = 174;    // ← DEFAULT changed to 174 Hz
+let beatTarget   = 8;
+let beatVol      = 0.3;
+let noiseVol     = 0;
+let stereoWidth  = 1.0;
+let reverbLevel  = 0.2;
+let uiVisible    = true;
+let settingsOpen = false;
+let engine       = null;
+
+// Timer
+const WIND_DOWN_SECS = 28;   // seconds of breathing pulses + fade before silence
+let timerDuration   = 0;     // 0 = off, else total seconds selected
+let timerRemaining  = 0;
+let timerIntervalId = null;
+let isWindingDown   = false;
+
+// ─────────────────────────────────────────────
+//  AUDIO ENGINE
+// ─────────────────────────────────────────────
+class BinauralEngine {
+  constructor() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) throw new Error('Web Audio API not supported');
+    this.ctx = new Ctx();
+    this.active         = false;
+    this.currentCarrier = 174;
+    this.currentBeat    = 8;
+    this.oscillators    = [];
+    this.panners        = [];
+    this._stopTimeoutId     = null;
+    this._windDownTimeoutId = null;
+    this.noiseSource    = null;
+
+    // Master bus
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = 0.0001;
+    this.masterGain.connect(this.ctx.destination);
+
+    this.preMasterBus = this.ctx.createGain();
+    this.preMasterBus.connect(this.masterGain);
+
+    // Reverb
+    this.convolver = this.ctx.createConvolver();
+    this._generateImpulseResponse();
+    this.reverbGain = this.ctx.createGain();
+    this.reverbGain.gain.value = 0.0001;
+    this.preMasterBus.connect(this.convolver);
+    this.convolver.connect(this.reverbGain);
+    this.reverbGain.connect(this.masterGain);
+
+    // Noise
+    this.noiseGain = this.ctx.createGain();
+    this.noiseGain.gain.value = 0.0001;
+    this.noiseGain.connect(this.preMasterBus);
+
+    // Beat mix / LPF
+    this.beatMixGain = this.ctx.createGain();
+    this.beatMixGain.gain.value = 0.25;
+    this.beatMixGain.connect(this.preMasterBus);
+
+    this.lpf = this.ctx.createBiquadFilter();
+    this.lpf.type = 'lowpass';
+    this.lpf.frequency.value = 800;
+    this.lpf.connect(this.beatMixGain);
+
+    this._initBrownNoise();
+  }
+
+  _generateImpulseResponse() {
+    const rate = this.ctx.sampleRate;
+    const len  = rate * 3;
+    const buf  = this.ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < len; i++)
+        d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (rate * 0.5));
+    }
+    this.convolver.buffer = buf;
+  }
+
+  _initBrownNoise() {
+    const len = this.ctx.sampleRate * 5;
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const out = buf.getChannelData(0);
+    let last  = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      out[i]  = (last + 0.02 * w) / 1.02;
+      last    = out[i];
+      out[i] *= 3.5;
+    }
+    const fade = Math.floor(this.ctx.sampleRate * 0.01);
+    for (let i = 0; i < fade; i++) out[len - 1 - i] *= i / fade;
+    this.noiseBuffer = buf;
+  }
+
+  _createOscPair(carrierMult, type, volume) {
+    const oscL = this.ctx.createOscillator();
+    const oscR = this.ctx.createOscillator();
+    oscL.type  = oscR.type = type;
+
+    const gainL = this.ctx.createGain();
+    const gainR = this.ctx.createGain();
+    gainL.gain.value = gainR.gain.value = volume;
+
+    oscL.connect(gainL);
+    oscR.connect(gainR);
+
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      // Modern browsers: StereoPanner gives hard L/R with adjustable width.
+      const panL = this.ctx.createStereoPanner();
+      const panR = this.ctx.createStereoPanner();
+      panL.pan.value = -1; panR.pan.value = 1;
+      gainL.connect(panL); panL.connect(this.lpf);
+      gainR.connect(panR); panR.connect(this.lpf);
+      this.panners.push({ l: panL, r: panR });
+    } else {
+      // Older Safari (no StereoPannerNode): route each ear to a discrete
+      // output channel via a merger so the binaural separation is preserved.
+      // (Stereo-width control is a no-op here — the panner array stays empty.)
+      const merger = this.ctx.createChannelMerger(2);
+      gainL.connect(merger, 0, 0);   // left  ear  -> channel 0
+      gainR.connect(merger, 0, 1);   // right ear  -> channel 1
+      merger.connect(this.lpf);
+    }
+
+    this.oscillators.push({ oscL, oscR, mult: carrierMult });
+  }
+
+  start(initials) {
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+
+    // Cancel any pending stop cleanup
+    if (this._stopTimeoutId !== null) {
+      clearTimeout(this._stopTimeoutId);
+      this._stopTimeoutId = null;
+      this._cleanupNodes();
+    }
+    // Cancel any pending wind-down cleanup
+    if (this._windDownTimeoutId !== null) {
+      clearTimeout(this._windDownTimeoutId);
+      this._windDownTimeoutId = null;
+    }
+    if (this.active) return;
+
+    this._createOscPair(1,   'sine',     0.8);
+    this._createOscPair(1,   'triangle', 0.15);
+    this._createOscPair(1.5, 'sine',     0.4);
+    this._createOscPair(1.5, 'triangle', 0.08);
+    this._applyFrequencies(this.currentCarrier, this.currentBeat, 0);
+
+    this.oscillators.forEach(({ oscL, oscR }) => { oscL.start(); oscR.start(); });
+
+    this.noiseSource = this.ctx.createBufferSource();
+    this.noiseSource.buffer = this.noiseBuffer;
+    this.noiseSource.loop   = true;
+    this.noiseSource.connect(this.noiseGain);
+    this.noiseSource.start();
+
+    if (initials) {
+      this.setVolumes(initials.beatVol, initials.noiseVol, 0);
+      this.setStereoWidth(initials.stereoWidth, 0);
+      this.setReverb(initials.reverbLevel, 0);
+    }
+
+    this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.masterGain.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.5);
+    this.active = true;
+  }
+
+  stop() {
+    if (!this.active) return;
+    this.active = false;
+
+    if (this._windDownTimeoutId !== null) {
+      clearTimeout(this._windDownTimeoutId);
+      this._windDownTimeoutId = null;
+    }
+
+    this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.masterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.5);
+
+    this._stopTimeoutId = setTimeout(() => {
+      this._stopTimeoutId = null;
+      this._cleanupNodes();
+      this.ctx.suspend();
+    }, 1500);
+  }
+
+  // Called automatically WIND_DOWN_SECS before the session ends.
+  // Schedules 3 slow "breath" pulses (swell → ebb) then a smooth fade to silence.
+  windDown(totalSecs = WIND_DOWN_SECS) {
+    if (!this.active) return;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const g   = this.masterGain.gain;
+
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(1.0, now);
+
+    // Phase 1 — three slow breaths (6 s each = 18 s total)
+    // Each cycle: volume swells to a soft peak, then settles lower
+    const breathDur  = 6;
+    const numBreaths = 3;
+
+    for (let i = 0; i < numBreaths; i++) {
+      const t = now + i * breathDur;
+      g.linearRampToValueAtTime(0.92, t + breathDur * 0.38);  // inhale
+      g.linearRampToValueAtTime(0.45, t + breathDur);          // exhale
+    }
+
+    // Phase 2 — gentle fade to silence over the remaining ~10 s
+    const fadeStart = now + breathDur * numBreaths;
+    const fadeDur   = totalSecs - breathDur * numBreaths;
+    g.setValueAtTime(0.45, fadeStart);
+    g.linearRampToValueAtTime(0.0001, fadeStart + fadeDur);
+
+    // Audio node cleanup fires after the envelope finishes
+    this._windDownTimeoutId = setTimeout(() => {
+      this._windDownTimeoutId = null;
+      if (this.active) {
+        this.active = false;
+        this._cleanupNodes();
+        ctx.suspend();
+      }
+    }, (totalSecs + 1.5) * 1000);
+  }
+
+  _cleanupNodes() {
+    this.oscillators.forEach(({ oscL, oscR }) => {
+      try { oscL.stop(); } catch (_) {}
+      try { oscR.stop(); } catch (_) {}
+      oscL.disconnect(); oscR.disconnect();
+    });
+    if (this.noiseSource) {
+      try { this.noiseSource.stop(); } catch (_) {}
+      this.noiseSource.disconnect();
+      this.noiseSource = null;
+    }
+    this.oscillators = [];
+    this.panners     = [];
+  }
+
+  destroy() {
+    this.stop();
+    setTimeout(() => this.ctx.close(), 1600);
+  }
+
+  setFrequencies(carrier, beat, secs = 10) {
+    this.currentCarrier = carrier;
+    this.currentBeat    = beat;
+    if (this.active) this._applyFrequencies(carrier, beat, secs);
+  }
+
+  _applyFrequencies(carrier, beat, secs) {
+    const t = this.ctx.currentTime + secs;
+    this.oscillators.forEach(({ oscL, oscR, mult }) => {
+      const base = carrier * mult;
+      const fL   = Math.max(1, base - beat / 2);
+      const fR   = Math.max(1, base + beat / 2);
+      if (secs > 0) {
+        oscL.frequency.exponentialRampToValueAtTime(fL, t);
+        oscR.frequency.exponentialRampToValueAtTime(fR, t);
+      } else {
+        oscL.frequency.setValueAtTime(fL, this.ctx.currentTime);
+        oscR.frequency.setValueAtTime(fR, this.ctx.currentTime);
+      }
+    });
+  }
+
+  setVolumes(bv, nv, time = 0.1) {
+    this.beatMixGain.gain.setTargetAtTime(Math.max(bv, 0.0001), this.ctx.currentTime, time);
+    this.noiseGain.gain.setTargetAtTime(Math.max(nv, 0.0001),  this.ctx.currentTime, time);
+  }
+
+  setStereoWidth(w, time = 0.1) {
+    this.panners.forEach(({ l, r }) => {
+      l.pan.setTargetAtTime(-w, this.ctx.currentTime, time);
+      r.pan.setTargetAtTime( w, this.ctx.currentTime, time);
+    });
+  }
+
+  setReverb(lv, time = 0.1) {
+    this.reverbGain.gain.setTargetAtTime(Math.max(lv, 0.0001), this.ctx.currentTime, time);
+  }
+}
+
+// ─────────────────────────────────────────────
+//  CANVAS / PARTICLES
+// ─────────────────────────────────────────────
+const canvas = document.getElementById('bg-canvas');
+const ctx2d  = canvas.getContext('2d');
+let time2      = 0;
+let visualBeat = 8;
+
+// Older/low-power devices (like an old iPod touch) choke on 60 shadow-blurred
+// particles per frame — scale the effect down when the screen is small or the
+// CPU reports few cores.
+const lowPower = window.innerWidth < 700 ||
+                 (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+const PARTICLE_COUNT = lowPower ? 24 : 60;
+
+const particles = Array.from({ length: PARTICLE_COUNT }, () => ({
+  x:         Math.random() * window.innerWidth,
+  y:         Math.random() * window.innerHeight,
+  size:      Math.random() * 3 + 1,
+  speedY:    Math.random() * 0.5 + 0.1,
+  phase:     Math.random() * Math.PI * 2,
+  baseAlpha: Math.random() * 0.3 + 0.1,
+}));
+
+function resizeCanvas() {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+function renderFrame() {
+  visualBeat += (beatTarget - visualBeat) * 0.02;
+  const w = canvas.width, h = canvas.height;
+  ctx2d.fillStyle = '#050B14';
+  ctx2d.fillRect(0, 0, w, h);
+  time2 += 0.016;
+
+  // Particles drift to a cool blue-cyan hue during wind-down
+  const hueBase = isWindingDown ? 195 : 220 + visualBeat * 2;
+
+  particles.forEach(p => {
+    const speedMult = Math.max(0.2, visualBeat / 10);
+    p.y -= p.speedY * speedMult;
+    if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
+
+    const pulse = Math.sin(time2 * visualBeat * Math.PI * 2 + p.phase);
+    const alpha = playing
+      ? Math.max(0.05, p.baseAlpha + pulse * 0.2)
+      : p.baseAlpha * 0.5;
+
+    ctx2d.beginPath();
+    ctx2d.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx2d.fillStyle = `hsla(${hueBase},60%,70%,${alpha})`;
+    ctx2d.fill();
+
+    if (playing && pulse > 0.5 && !lowPower) {
+      ctx2d.shadowBlur  = 15;
+      ctx2d.shadowColor = `hsla(${hueBase},70%,60%,${alpha})`;
+      ctx2d.fill();
+      ctx2d.shadowBlur  = 0;
+    }
+  });
+
+  requestAnimationFrame(renderFrame);
+}
+renderFrame();
+
+// ─────────────────────────────────────────────
+//  BUILD DOM
+// ─────────────────────────────────────────────
+const carrierGrid = document.getElementById('carrier-grid');
+SOLFEGGIO_FREQS.forEach(f => {
+  const btn = document.createElement('button');
+  btn.className = 'carrier-btn' + (f.value === carrier ? ' active' : '');
+  btn.textContent = f.label;
+  btn.setAttribute('aria-pressed', f.value === carrier);
+  btn.addEventListener('click', () => setCarrier(f.value));
+  carrierGrid.appendChild(btn);
+});
+
+const waveGrid = document.getElementById('wave-grid');
+BRAINWAVE_STATES.forEach(w => {
+  const btn = document.createElement('button');
+  btn.className    = 'wave-btn' + (w.value === beatTarget ? ' active' : '');
+  btn.dataset.color = w.color;
+  btn.setAttribute('aria-pressed', w.value === beatTarget);
+  btn.innerHTML = `
+    ${w.icon}
+    <span class="wave-label">${w.label}</span>
+    <span class="wave-hz">${w.value} Hz</span>
+  `;
+  btn.addEventListener('click', () => setBeatTarget(w.value));
+  waveGrid.appendChild(btn);
+});
+
+// ─────────────────────────────────────────────
+//  TIMER
+// ─────────────────────────────────────────────
+function setTimer(mins) {
+  timerDuration = mins * 60;
+
+  document.querySelectorAll('.timer-btn').forEach(b => {
+    const active = parseInt(b.dataset.mins) === mins;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active);
+  });
+
+  // Clear any running countdown on change
+  if (timerIntervalId) {
+    clearInterval(timerIntervalId);
+    timerIntervalId = null;
+  }
+  isWindingDown = false;
+  document.getElementById('play-wrap').classList.remove('winding-down');
+
+  timerRemaining = timerDuration;
+  updateTimerDisplay();
+
+  // Start ticking immediately if we're already playing
+  if (playing && timerDuration > 0) startTimerCountdown();
+}
+
+function startTimerCountdown() {
+  if (timerDuration === 0 || timerIntervalId !== null) return;
+
+  timerIntervalId = setInterval(() => {
+    timerRemaining = Math.max(0, timerRemaining - 1);
+    updateTimerDisplay();
+
+    // Begin wind-down when WIND_DOWN_SECS remain
+    if (timerRemaining <= WIND_DOWN_SECS && !isWindingDown && timerRemaining > 0) {
+      isWindingDown = true;
+      document.getElementById('play-wrap').classList.add('winding-down');
+      engine.windDown(WIND_DOWN_SECS);
+    }
+
+    // Countdown hits zero — give audio a moment to breathe before resetting UI
+    if (timerRemaining <= 0) {
+      clearInterval(timerIntervalId);
+      timerIntervalId = null;
+
+      setTimeout(() => {
+        playing       = false;
+        isWindingDown = false;
+        document.getElementById('play-wrap').classList.remove('winding-down');
+        updatePlayUI();
+
+        // Reset timer selection to Off
+        timerDuration  = 0;
+        timerRemaining = 0;
+        document.querySelectorAll('.timer-btn').forEach(b => {
+          const active = parseInt(b.dataset.mins) === 0;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', active);
+        });
+        updateTimerDisplay();
+      }, 1800);
+    }
+  }, 1000);
+}
+
+function updateTimerDisplay() {
+  const el = document.getElementById('timer-countdown');
+  if (!el) return;
+
+  if (timerDuration === 0 || timerRemaining <= 0) {
+    el.textContent = '';
+    el.classList.remove('visible', 'winding');
+    return;
+  }
+
+  const m = Math.floor(timerRemaining / 60);
+  const s = timerRemaining % 60;
+  el.textContent = `${m}:${String(s).padStart(2, '0')}`;
+  el.classList.add('visible');
+  el.classList.toggle('winding', isWindingDown);
+}
+
+// Wire timer buttons
+document.querySelectorAll('.timer-btn').forEach(btn => {
+  btn.addEventListener('click', () => setTimer(parseInt(btn.dataset.mins)));
+});
+
+// ─────────────────────────────────────────────
+//  ACTIONS
+// ─────────────────────────────────────────────
+function togglePlay() {
+  if (!engine) return;
+
+  if (playing) {
+    // Manual pause — stop audio and freeze any timer countdown
+    engine.stop();
+    playing       = false;
+    isWindingDown = false;
+    document.getElementById('play-wrap').classList.remove('winding-down');
+    if (timerIntervalId) {
+      clearInterval(timerIntervalId);
+      timerIntervalId = null;
+    }
+  } else {
+    engine.currentCarrier = carrier;
+    engine.currentBeat    = beatTarget;
+    engine.start({ beatVol, noiseVol, stereoWidth, reverbLevel });
+    playing = true;
+
+    // Resume (or start) timer if one is selected
+    if (timerDuration > 0) {
+      if (timerRemaining <= 0) timerRemaining = timerDuration;
+      startTimerCountdown();
+    }
+  }
+
+  updateTimerDisplay();
+  updatePlayUI();
+}
+
+function setCarrier(val) {
+  carrier = val;
+  document.getElementById('carrier-display').textContent = `${val}Hz Carrier`;
+  document.querySelectorAll('.carrier-btn').forEach((b, i) => {
+    const active = SOLFEGGIO_FREQS[i].value === val;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active);
+  });
+  if (engine && playing) engine.setFrequencies(carrier, beatTarget, 10);
+}
+
+function setBeatTarget(val) {
+  beatTarget = val;
+  const state = BRAINWAVE_STATES.find(b => b.value === val);
+  document.getElementById('state-title').textContent =
+    (state ? state.label : 'Custom') + ' State';
+  document.getElementById('beat-display').textContent = `${val}Hz Differential`;
+
+  document.querySelectorAll('.wave-btn').forEach((b, i) => {
+    const active = BRAINWAVE_STATES[i].value === val;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active);
+  });
+  if (engine && playing) engine.setFrequencies(carrier, beatTarget, 10);
+}
+
+function updatePlayUI() {
+  const wrap = document.getElementById('play-wrap');
+  const btn  = document.getElementById('play-btn');
+  document.getElementById('icon-play').style.display  = playing ? 'none' : '';
+  document.getElementById('icon-pause').style.display = playing ? ''     : 'none';
+  wrap.classList.toggle('active', playing);
+  wrap.setAttribute('aria-pressed', playing);
+  btn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+}
+
+// ─────────────────────────────────────────────
+//  SETTINGS PANEL
+// ─────────────────────────────────────────────
+document.getElementById('settings-btn').addEventListener('click', () => {
+  settingsOpen = !settingsOpen;
+  const panel = document.getElementById('settings-panel');
+  const sbtn  = document.getElementById('settings-btn');
+  panel.classList.toggle('open', settingsOpen);
+  panel.setAttribute('aria-hidden', !settingsOpen);
+  sbtn.classList.toggle('active', settingsOpen);
+  sbtn.setAttribute('aria-expanded', settingsOpen);
+
+  // On small screens the panel expands below the fold — bring it into view
+  // once it has finished its open transition.
+  if (settingsOpen) {
+    setTimeout(function () {
+      if ('scrollBehavior' in document.documentElement.style) {
+        panel.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      } else {
+        panel.scrollIntoView(false);   // old Safari: no smooth-scroll options
+      }
+    }, 320);
+  }
+});
+
+function bindSlider(id, valId, setter) {
+  const input   = document.getElementById(id);
+  const display = document.getElementById(valId);
+  input.addEventListener('input', () => {
+    const v   = parseFloat(input.value);
+    setter(v);
+    const pct = Math.round(v * 100) + '%';
+    display.textContent = pct;
+    input.setAttribute('aria-valuetext', pct);
+    if (engine && playing) syncMixer();
+  });
+}
+
+function syncMixer() {
+  engine.setVolumes(beatVol, noiseVol);
+  engine.setStereoWidth(stereoWidth);
+  engine.setReverb(reverbLevel);
+}
+
+bindSlider('s-beat',   'v-beat',   v => beatVol     = v);
+bindSlider('s-noise',  'v-noise',  v => noiseVol    = v);
+bindSlider('s-stereo', 'v-stereo', v => stereoWidth = v);
+bindSlider('s-reverb', 'v-reverb', v => reverbLevel = v);
+
+// ─────────────────────────────────────────────
+//  PLAY BUTTON
+// ─────────────────────────────────────────────
+document.getElementById('play-wrap').addEventListener('click', togglePlay);
+document.getElementById('play-wrap').addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); togglePlay(); }
+});
+
+// ─────────────────────────────────────────────
+//  UI FADE
+// ─────────────────────────────────────────────
+let uiTimeout;
+function wakeUI() {
+  uiVisible = true;
+  document.getElementById('shell').classList.remove('ui-hidden');
+  clearTimeout(uiTimeout);
+  uiTimeout = setTimeout(() => {
+    if (playing && !settingsOpen) {
+      uiVisible = false;
+      document.getElementById('shell').classList.add('ui-hidden');
+    }
+  }, 4000);
+}
+window.addEventListener('mousemove', wakeUI);
+window.addEventListener('touchstart', wakeUI);
+window.addEventListener('keydown', wakeUI);
+
+// ─────────────────────────────────────────────
+//  TUTORIAL / GUIDE
+// ─────────────────────────────────────────────
+const WAVE_DESCRIPTIONS = {
+  Gamma: 'The fastest rhythms, tied to sharp concentration, high-level processing, and flashes of insight.',
+  Beta:  'The everyday waking state — alert and engaged, geared toward focus and active problem-solving.',
+  Alpha: 'A calm, relaxed-but-aware state. The bridge between focused activity and deeper rest.',
+  Theta: 'The drifting state of deep meditation, daydreams, and the edge of sleep, where creativity surfaces.',
+  Delta: 'The slowest rhythms, dominant in deep, dreamless sleep and physical restoration.'
+};
+
+(function buildTutorialWaves() {
+  const box = document.getElementById('tutorial-waves');
+  if (!box) return;
+  BRAINWAVE_STATES.forEach(function (w) {
+    const desc = WAVE_DESCRIPTIONS[w.label] || '';
+    const row = document.createElement('div');
+    row.className = 'tw-row';
+    row.innerHTML =
+      '<span class="tw-icon" data-color="' + w.color + '">' + w.icon + '</span>' +
+      '<div class="tw-body">' +
+        '<div class="tw-head">' +
+          '<span class="tw-name">' + w.label + '</span>' +
+          '<span class="tw-hz">\u2248 ' + w.value + ' Hz</span>' +
+        '</div>' +
+        '<div class="tw-desc">' + desc + '</div>' +
+      '</div>';
+    box.appendChild(row);
+  });
+})();
+
+const tutorialOverlay = document.getElementById('tutorial-overlay');
+const tutorialBtn     = document.getElementById('tutorial-btn');
+
+function openTutorial() {
+  tutorialOverlay.classList.add('visible');
+  tutorialOverlay.setAttribute('aria-hidden', 'false');
+  tutorialBtn.classList.add('active');
+  tutorialBtn.setAttribute('aria-expanded', 'true');
+  document.body.style.overflow = 'hidden';   // stop background scroll while open
+  const closeBtn = document.getElementById('tutorial-close');
+  if (closeBtn) closeBtn.focus();
+}
+
+function closeTutorial() {
+  tutorialOverlay.classList.remove('visible');
+  tutorialOverlay.setAttribute('aria-hidden', 'true');
+  tutorialBtn.classList.remove('active');
+  tutorialBtn.setAttribute('aria-expanded', 'false');
+  document.body.style.overflow = '';
+  tutorialOverlay.scrollTop = 0;
+  const card = tutorialOverlay.querySelector('.tutorial-card');
+  if (card) card.scrollTop = 0;
+}
+
+tutorialBtn.addEventListener('click', openTutorial);
+document.getElementById('tutorial-close').addEventListener('click', closeTutorial);
+document.getElementById('tutorial-done').addEventListener('click', closeTutorial);
+
+// Tapping the dark backdrop (but not the card) closes the guide
+tutorialOverlay.addEventListener('click', function (e) {
+  if (e.target === tutorialOverlay) closeTutorial();
+});
+
+// Escape closes it (keyCode fallback for older browsers)
+window.addEventListener('keydown', function (e) {
+  if ((e.key === 'Escape' || e.keyCode === 27) && tutorialOverlay.classList.contains('visible')) {
+    closeTutorial();
+  }
+});
+
+// ─────────────────────────────────────────────
+//  INIT
+// ─────────────────────────────────────────────
+try {
+  engine = new BinauralEngine();
+} catch (err) {
+  document.getElementById('error-msg').textContent = err.message;
+  document.getElementById('error-screen').classList.add('visible');
+}
+
+window.addEventListener('beforeunload', () => { if (engine) engine.destroy(); });
+</script>
+</body>
+</html>
