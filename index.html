@@ -1009,6 +1009,9 @@ class BinauralEngine {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) throw new Error('Web Audio API not supported');
     this.ctx = new Ctx();
+    // iOS moves the context to "interrupted"/"suspended" on lock or calls;
+    // try to resume whenever that happens mid-session.
+    this.ctx.onstatechange = () => { if (this.active) resumeAudioIfNeeded(); };
     this.active         = false;
     this.currentCarrier = 174;
     this.currentBeat    = 8;
@@ -1399,8 +1402,12 @@ function setTimer(mins) {
 function startTimerCountdown() {
   if (timerDuration === 0 || timerIntervalId !== null) return;
 
+  // Track the end time on the wall clock rather than counting ticks: while the
+  // screen is locked the browser throttles timers, so ticks can arrive late.
+  const endAt = Date.now() + timerRemaining * 1000;
+
   timerIntervalId = setInterval(() => {
-    timerRemaining = Math.max(0, timerRemaining - 1);
+    timerRemaining = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
     updateTimerDisplay();
 
     // Begin wind-down when WIND_DOWN_SECS remain
@@ -1414,10 +1421,14 @@ function startTimerCountdown() {
     if (timerRemaining <= 0) {
       clearInterval(timerIntervalId);
       timerIntervalId = null;
+      // If the phone was asleep long enough that we skipped past the
+      // wind-down window entirely, make sure the audio still stops.
+      if (!isWindingDown) engine.stop();
 
       setTimeout(() => {
         playing       = false;
         isWindingDown = false;
+        BackgroundAudio.stop();
         document.getElementById('play-wrap').classList.remove('winding-down');
         updatePlayUI();
 
@@ -1458,6 +1469,106 @@ document.querySelectorAll('.timer-btn').forEach(btn => {
 });
 
 // ─────────────────────────────────────────────
+//  BACKGROUND / LOCK-SCREEN PLAYBACK
+// ─────────────────────────────────────────────
+// Mobile browsers suspend a page's Web Audio as soon as the screen locks
+// unless the page looks like a media player. Three things make it one:
+//   1. navigator.audioSession (iOS Safari 16.4+) set to "playback" — the
+//      same category native music apps use; keeps audio running when locked
+//      and ignores the ring/silent switch.
+//   2. A looping, silent <audio> element started from the Play tap. An active
+//      media element keeps the OS audio session (and our AudioContext) alive
+//      on older iOS and on Android Chrome.
+//   3. Media Session metadata + handlers, so the OS shows lock-screen /
+//      notification controls and treats the tab as ongoing media playback.
+const BackgroundAudio = (function () {
+  let el = null;
+
+  // Build a 10 s, 8 kHz, 8-bit mono silent WAV in memory (~80 KB).
+  // Android only shows a media notification for clips ≥ 5 s.
+  function makeSilentWavUrl() {
+    const rate = 8000, secs = 10, n = rate * secs;
+    const buf  = new ArrayBuffer(44 + n);
+    const v    = new DataView(buf);
+    const str  = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE');
+    str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate, true);
+    v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    str(36, 'data'); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);   // 8-bit silence = 128
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+
+  function setAudioSessionType(type) {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = type;
+    } catch (_) {}
+  }
+
+  function initMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.setActionHandler('play',  () => { if (!playing) togglePlay(); });
+      navigator.mediaSession.setActionHandler('pause', () => { if (playing)  togglePlay(); });
+      navigator.mediaSession.setActionHandler('stop',  () => { if (playing)  togglePlay(); });
+    } catch (_) {}
+  }
+
+  function updateMetadata() {
+    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+    const state = BRAINWAVE_STATES.find(b => b.value === beatTarget);
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title:  (state ? state.label : 'Custom') + ' State · ' + beatTarget + ' Hz',
+        artist: 'NeuroSync',
+        album:  carrier + ' Hz Carrier',
+      });
+    } catch (_) {}
+  }
+
+  // Must be called from inside a user gesture (the Play tap).
+  function start() {
+    setAudioSessionType('playback');
+    if (!el) {
+      el = document.createElement('audio');
+      el.src  = makeSilentWavUrl();
+      el.loop = true;
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.style.display = 'none';
+      document.body.appendChild(el);
+    }
+    const p = el.play();
+    if (p && p.catch) p.catch(() => {});
+    updateMetadata();
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+  }
+
+  function stop() {
+    if (el) el.pause();
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    setAudioSessionType('auto');
+  }
+
+  initMediaSession();
+  return { start, stop, updateMetadata };
+})();
+
+// If the OS still suspends/interrupts the context (phone call, Siri, an
+// aggressive power saver), resume as soon as we're allowed to.
+function resumeAudioIfNeeded() {
+  if (!engine || !playing) return;
+  if (engine.ctx.state !== 'running') {
+    const p = engine.ctx.resume();
+    if (p && p.catch) p.catch(() => {});
+  }
+}
+document.addEventListener('visibilitychange', resumeAudioIfNeeded);
+window.addEventListener('pageshow', resumeAudioIfNeeded);
+window.addEventListener('focus', resumeAudioIfNeeded);
+
+// ─────────────────────────────────────────────
 //  ACTIONS
 // ─────────────────────────────────────────────
 function togglePlay() {
@@ -1466,6 +1577,7 @@ function togglePlay() {
   if (playing) {
     // Manual pause — stop audio and freeze any timer countdown
     engine.stop();
+    BackgroundAudio.stop();
     playing       = false;
     isWindingDown = false;
     document.getElementById('play-wrap').classList.remove('winding-down');
@@ -1477,6 +1589,7 @@ function togglePlay() {
     engine.currentCarrier = carrier;
     engine.currentBeat    = beatTarget;
     engine.start({ beatVol, noiseVol, stereoWidth, reverbLevel });
+    BackgroundAudio.start();
     playing = true;
 
     // Resume (or start) timer if one is selected
@@ -1499,6 +1612,7 @@ function setCarrier(val) {
     b.setAttribute('aria-pressed', active);
   });
   if (engine && playing) engine.setFrequencies(carrier, beatTarget, 10);
+  if (playing) BackgroundAudio.updateMetadata();
 }
 
 function setBeatTarget(val) {
@@ -1514,6 +1628,7 @@ function setBeatTarget(val) {
     b.setAttribute('aria-pressed', active);
   });
   if (engine && playing) engine.setFrequencies(carrier, beatTarget, 10);
+  if (playing) BackgroundAudio.updateMetadata();
 }
 
 function updatePlayUI() {
